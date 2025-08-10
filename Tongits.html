@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Tongits Tracker</title>
+<style>
+  :root{--bg:#0f172a;--panel:#111827;--text:#e5e7eb;--muted:#94a3b8;--brand:#22d3ee;--bad:#ef4444}
+  @media (prefers-color-scheme: light){:root{--bg:#f8fafc;--panel:#ffffff;--text:#0f172a;--muted:#475569}}
+  *{box-sizing:border-box}
+  body{font-family:system-ui,-apple-system,Segoe UI,Inter,Roboto,Arial; margin:0; background:var(--bg); color:var(--text)}
+  header, footer{background:#0b1220; color:#fff; padding:10px 14px}
+  header .bar{max-width:980px; margin:0 auto; display:flex; gap:10px; align-items:center; justify-content:space-between}
+  main{max-width:980px; margin:0 auto; padding:14px}
+  input, button{padding:8px 10px; border-radius:10px; border:1px solid rgba(255,255,255,.15); background:var(--panel); color:var(--text)}
+  button{cursor:pointer; font-weight:700}
+  .row{display:flex; gap:10px; flex-wrap:wrap; align-items:center}
+  .card{background:var(--panel); border:1px solid rgba(255,255,255,.12); border-radius:14px; padding:14px}
+  table{width:100%; border-collapse:separate; border-spacing:0; overflow:auto; background:var(--panel); border:1px solid rgba(255,255,255,.12); border-radius:10px}
+  th,td{padding:8px 10px; text-align:center; border-bottom:1px solid rgba(255,255,255,.08)}
+  thead th{position:sticky; top:0; background:#0b1220}
+  canvas{background:#0b1220; border:1px solid rgba(255,255,255,.12); border-radius:10px}
+  h2{margin:0 0 10px}
+  #boom{pointer-events:none; position:fixed; inset:0; display:none}
+  .particle{position:absolute; font-size:28px; will-change:transform,opacity; animation: pop 1200ms ease-out forwards}
+  @keyframes pop{0%{transform:translate(0,0) scale(0.6); opacity:1} 80%{opacity:1} 100%{transform:translate(var(--dx),var(--dy)) scale(1.2) rotate(var(--rot)); opacity:0}}
+  .statgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin-top:10px}
+  .stat{background:var(--panel);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:8px;text-align:center}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="row"><h1 style="margin:0;font-size:22px">Tongits Tracker</h1></div>
+    <div class="row">
+      <button id="btnAddPlayer">+ Player</button>
+      <button id="btnRemovePlayer">− Player</button>
+      <button id="newGame">🆕 New Game</button>
+      <button id="exportCsv">⬇️ CSV</button>
+    </div>
+  </div>
+</header>
+<main>
+  <div class="card">
+    <h2>Players</h2>
+    <div id="playersWrap" class="row"></div>
+  </div>
+  <div class="card" style="margin-top:12px">
+    <h2>Add Round</h2>
+    <div id="roundWrap" class="row"></div>
+    <div class="row" style="margin-top:8px"><button id="addRound" style="background:linear-gradient(90deg,var(--brand),#818cf8);border:none;color:#0b1220">+ Add</button></div>
+  </div>
+  <div class="card" style="margin-top:12px">
+    <h2>History</h2>
+    <div style="overflow:auto">
+      <table id="scoreTable"><thead><tr id="thead"></tr></thead><tbody></tbody></table>
+    </div>
+  </div>
+  <div class="card" style="margin-top:12px">
+    <h2>Trends</h2>
+    <canvas id="chart" width="940" height="320"></canvas>
+  </div>
+  <div class="card" style="margin-top:12px">
+    <h2>Statistics</h2>
+    <div id="stats" class="statgrid"></div>
+  </div>
+</main>
+<footer>&copy; <span id="yr"></span> Tongits Tracker</footer>
+<div id="boom"></div>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+let players=['Kevin','Julie','Elaine','Rick'];
+let rounds=[];
+const MAX_PLAYERS=8,MIN_PLAYERS=2;
+const playersWrap=document.getElementById('playersWrap');
+const roundWrap=document.getElementById('roundWrap');
+const thead=document.getElementById('thead');
+const tbody=document.querySelector('#scoreTable tbody');
+const ctx=document.getElementById('chart').getContext('2d');
+let chart;
+function syncNamesFromInputs(){players=players.map((_,i)=>{const el=document.getElementById('p'+i);return el?(el.value.trim()||`Player ${i+1}`):_;});}
+playersWrap.addEventListener('input',e=>{const t=e.target;if(t&&t.id&&t.id.startsWith('p')){syncNamesFromInputs();renderRoundInputs();renderTable();renderChart();renderStats();}});
+function renderPlayerControls(){playersWrap.innerHTML='';players.forEach((n,i)=>{const box=document.createElement('div');box.innerHTML=`<input id="p${i}" value="${n}" style="min-width:130px" />`;playersWrap.appendChild(box);});}
+function renderRoundInputs(){roundWrap.innerHTML='';players.forEach((n,i)=>{const box=document.createElement('div');box.innerHTML=`<label>${n}: <input id="s${i}" type="number" min="0" value="0" style="width:80px"/></label>`;roundWrap.appendChild(box);});}
+function renderTable(){thead.innerHTML='<th>Round</th>'+players.map((p)=>`<th>${p}</th>`).join('');tbody.innerHTML='';rounds.forEach((r,ri)=>{const tr=document.createElement('tr');tr.innerHTML=`<td>${ri+1}</td>`+r.map((v)=>`<td>${v}</td>`).join('');tbody.appendChild(tr);});}
+function totals(){return players.map((_,i)=>rounds.reduce((a,r)=>a+(r[i]||0),0));}
+const hundredLine={id:'hundredLine',afterDatasetsDraw(chart){const {ctx,chartArea:{left,right},scales:{y}}=chart;if(!y)return;const yVal=y.getPixelForValue(100);ctx.save();ctx.strokeStyle='rgba(239,68,68,.9)';ctx.setLineDash([6,4]);ctx.beginPath();ctx.moveTo(left,yVal);ctx.lineTo(right,yVal);ctx.stroke();ctx.restore();}};
+function renderChart(){const series=players.map((_,i)=>{let run=0;return rounds.map(r=>run+=(r[i]||0));});if(chart)chart.destroy();chart=new Chart(ctx,{type:'line',data:{labels:rounds.map((_,i)=>`R${i+1}`),datasets:series.map((s,i)=>({label:players[i],data:s,borderWidth:2,fill:false,tension:0.25}))},options:{responsive:false,scales:{y:{beginAtZero:true}},plugins:{legend:{display:true}},maintainAspectRatio:false},plugins:[hundredLine]});}
+function explode(){const boom=document.getElementById('boom');boom.innerHTML='';boom.style.display='block';const W=window.innerWidth,H=window.innerHeight;const emojis=['💥','🔥','🎉','✨','💣'];for(let i=0;i<80;i++){const s=document.createElement('span');s.className='particle';s.textContent=emojis[i%emojis.length];const dx=(Math.random()*W-W/2)+'px';const dy=(Math.random()*H-H/2)+'px';const rot=(Math.random()*720-360)+'deg';s.style.left=(W/2)+'px';s.style.top=(H/2)+'px';s.style.setProperty('--dx',dx);s.style.setProperty('--dy',dy);s.style.setProperty('--rot',rot);boom.appendChild(s);}setTimeout(()=>{boom.style.display='none';boom.innerHTML='';},1300);}
+function computeStats(){if(rounds.length===0)return[];const t=totals();const avg=t.map(v=>v/rounds.length);const zeros=players.map((_,i)=>rounds.filter(r=>r[i]===0).length);const maxPen=players.map((_,i)=>Math.max(...rounds.map(r=>r[i]||0)));const leader=players[t.indexOf(Math.min(...t))];const bestIdx=avg.indexOf(Math.min(...avg));const best=`${players[bestIdx]} (${avg[bestIdx].toFixed(1)})`;return[{label:'Leader',value:leader},{label:'Lowest total',value:Math.min(...t)},{label:'Highest total',value:Math.max(...t)},{label:'Best avg/round',value:best},{label:'Most 0-point rounds',value:players[zeros.indexOf(Math.max(...zeros))]+' ('+Math.max(...zeros)+')'},{label:'Highest single penalty',value:players[maxPen.indexOf(Math.max(...maxPen))]+' ('+Math.max(...maxPen)+')'}];}
+function renderStats(){const statBox=document.getElementById('stats');statBox.innerHTML='';computeStats().forEach(s=>{const d=document.createElement('div');d.className='stat';d.innerHTML=`<div>${s.label}</div><b>${s.value}</b>`;statBox.appendChild(d);});}
+function addRound(){players=players.map((_,i)=>document.getElementById('p'+i).value.trim()||`Player ${i+1}`);const r=players.map((_,i)=>Number(document.getElementById('s'+i).value)||0);rounds.push(r);renderTable();renderChart();renderStats();const t=totals();const bustedIdx=t.findIndex(x=>x>=100);if(bustedIdx!==-1){explode();const winnerIdx=t.indexOf(Math.min(...t));setTimeout(()=>{alert(`Game Over! ${players[bustedIdx]} busted at ${t[bustedIdx]}\nWinner: ${players[winnerIdx]} (${t[winnerIdx]})`);},100);}}
+function newGame(){rounds=[];renderTable();renderChart();renderStats();}
+function addPlayer(){syncNamesFromInputs();if(players.length>=MAX_PLAYERS){alert(`Max ${MAX_PLAYERS} players`);return;}players.push(`Player ${players.length+1}`);renderPlayerControls();renderRoundInputs();renderTable();renderChart();renderStats();}
+function removePlayer(){syncNamesFromInputs();if(players.length<=MIN_PLAYERS){alert(`Need at least ${MIN_PLAYERS} players`);return;}players.pop();rounds=rounds.map(r=>r.slice(0,players.length));renderPlayerControls();renderRoundInputs();renderTable();renderChart();renderStats();}
+document.getElementById('addRound').addEventListener('click',addRound);
+document.getElementById('btnAddPlayer').addEventListener('click',addPlayer);
+document.getElementById('btnRemovePlayer').addEventListener('click',removePlayer);
+document.getElementById('newGame').addEventListener('click',newGame);
+document.getElementById('exportCsv').addEventListener('click',()=>{const header=['Round',...players];const rows=rounds.map((r,i)=>[i+1,...r]);const csv=[header,...rows].map(row=>row.map(x=>`"${x}"`).join(',')).join('\r\n');const blob=new Blob([csv],{type:'text/csv'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='tongits_scores.csv';a.click();URL.revokeObjectURL(url);});
+function totalsForTest(p,r){return p.map((_,i)=>r.reduce((a,row)=>a+(row[i]||0),0));}
+function runTests(){const p=['A','B','C','D'];const r=[[0,10,0,5],[5,0,10,0],[0,0,0,0]];const t=totalsForTest(p,r);console.assert(JSON.stringify(t)===JSON.stringify([5,10,10,5]));const header=['Round',...p];const rows=r.map((row,i)=>[i+1,...row]);const csv=[header,...rows].map(row=>row.map(x=>`"${x}"`).join(',')).join('\r\n');console.assert(csv.includes('\r\n'));}
+function renderAll(){renderPlayerControls();renderRoundInputs();renderTable();renderChart();renderStats();}
+renderAll();
+runTests();
+document.getElementById('yr').textContent=new Date().getFullYear();
+</script>
+</body>
+</html>
